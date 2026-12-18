@@ -1,0 +1,48 @@
+{
+  "title": "ATS Career Jobs Input",
+  "type": "object",
+  "schemaVersion": 1,
+  "properties": {
+    "boards": {
+      "title": "Company ATS Boards",
+      "type": "array",
+      "description": "List of company board identifiers (`greenhouse:<slug>`, `lever:<slug>`, `ashby:<slug>` or plain slug when defaultAts is set).",
+      "editor": "stringList",
+      "prefill": ["greenhouse:stripe", "ashby:linear", "lever:palantir"]
+    },
+    "defaultAts": {
+      "title": "Default ATS for Plain Slugs",
+      "type": "string",
+      "description": "ATS assumed when a board entry has no prefix.",
+      "enum": ["greenhouse", "lever", "ashby"],
+      "default": "greenhouse"
+    },
+    "keywords": {
+      "title": "Keyword Filter (Any Match)",
+      "type": "array",
+      "description": "Keep only jobs whose title, department, or description contains at least one keyword.",
+      "editor": "stringList",
+      "prefill": []
+    },
+    "remoteOnly": {
+      "title": "Remote Jobs Only",
+      "type": "boolean",
+      "description": "Filter to listings marked remote or containing 'remote' in location/workplace.",
+      "default": false
+    },
+    "includeDescription": {
+      "title": "Include Plaintext Job Description",
+      "type": "boolean",
+      "description": "Include stripped job description text (first 3,000 chars).",
+      "default": false
+    },
+    "maxItems": {
+      "title": "Max Jobs Returned",
+      "type": "integer",
+      "description": "Maximum job listings returned across all boards (1-1000).",
+      "minimum": 1,
+      "maximum": 1000,
+      "default": 50
+    }
+  }
+}

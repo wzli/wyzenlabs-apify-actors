@@ -42,11 +42,6 @@ async def run_apify() -> None:
         actor_input = await Actor.get_input() or {}
         q = _build_query(actor_input)
 
-        start_charge = await Actor.charge(event_name='actor-start')
-        if _limit_reached(start_charge):
-            Actor.log.warning('User max total charge limit reached on actor-start.')
-            return
-
         count = 0
         for record in iter_form_d_records(q):
             item_charge = await Actor.charge(event_name='filing-extracted')

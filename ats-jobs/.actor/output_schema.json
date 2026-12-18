@@ -1,0 +1,11 @@
+{
+  "actorOutputSchemaVersion": 1,
+  "title": "ATS Career Jobs Output",
+  "properties": {
+    "jobs": {
+      "type": "string",
+      "title": "Job Listings Dataset",
+      "template": "{{links.apiDefaultDatasetUrl}}/items"
+    }
+  }
+}

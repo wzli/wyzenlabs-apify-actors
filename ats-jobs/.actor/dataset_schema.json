@@ -1,0 +1,25 @@
+{
+  "actorSpecification": 1,
+  "fields": {},
+  "views": {
+    "overview": {
+      "title": "ATS Job Listings",
+      "transformation": {
+        "fields": ["company", "ats", "title", "department", "location", "isRemote", "publishedAt", "applyUrl"]
+      },
+      "display": {
+        "component": "table",
+        "properties": {
+          "company": { "label": "Company", "format": "text" },
+          "ats": { "label": "ATS", "format": "text" },
+          "title": { "label": "Role", "format": "text" },
+          "department": { "label": "Team", "format": "text" },
+          "location": { "label": "Location", "format": "text" },
+          "isRemote": { "label": "Remote", "format": "boolean" },
+          "publishedAt": { "label": "Posted", "format": "date" },
+          "applyUrl": { "label": "Apply", "format": "link" }
+        }
+      }
+    }
+  }
+}

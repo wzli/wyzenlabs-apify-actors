@@ -1,0 +1,13 @@
+{
+  "actorSpecification": 1,
+  "name": "ats-career-jobs-intelligence",
+  "title": "Greenhouse, Lever & Ashby ATS Career Jobs Feed",
+  "description": "Extract live structured job listings, salaries, departments, remote flags, and apply URLs directly from official Greenhouse, Lever, and Ashby career-site JSON APIs.",
+  "version": "0.1",
+  "input": "./input_schema.json",
+  "output": "./output_schema.json",
+  "dockerfile": "../Dockerfile",
+  "storages": {
+    "dataset": "./dataset_schema.json"
+  }
+}

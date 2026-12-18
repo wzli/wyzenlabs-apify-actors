@@ -177,7 +177,7 @@ class FormDTests(unittest.TestCase):
 
             async def charge(self, event_name):
                 charges.append(event_name)
-                # Allow actor-start + 1 filing, then hit user limit on 2nd filing
+                # Allow 2 filings, then hit user limit on 3rd filing
                 return FakeChargeResult(within=len(charges) <= 2)
 
             async def push_data(self, data):
@@ -189,8 +189,8 @@ class FormDTests(unittest.TestCase):
             with patch.object(actor_main, 'iter_form_d_records', return_value=[{'id': 1}, {'id': 2}, {'id': 3}]):
                 asyncio.run(actor_main.run_apify())
 
-        self.assertEqual(charges, ['actor-start', 'filing-extracted', 'filing-extracted'])
-        self.assertEqual(pushed, [{'id': 1}])
+        self.assertEqual(charges, ['filing-extracted', 'filing-extracted', 'filing-extracted'])
+        self.assertEqual(pushed, [{'id': 1}, {'id': 2}])
 
 
 if __name__ == '__main__':
