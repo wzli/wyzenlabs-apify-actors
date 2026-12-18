@@ -1,0 +1,13 @@
+{
+  "actorSpecification": 1,
+  "name": "website-contacts-tech-stack-enricher",
+  "title": "Website Contacts, Emails, Socials & Tech Stack Enricher",
+  "description": "Fast zero-browser B2B website enrichment: extract verified emails, phones, social links, JSON-LD company metadata, and 35+ tech stack signatures (Shopify, Stripe, HubSpot, GA4, Next.js, Cloudflare) from company URLs.",
+  "version": "0.1",
+  "input": "./input_schema.json",
+  "output": "./output_schema.json",
+  "dockerfile": "../Dockerfile",
+  "storages": {
+    "dataset": "./dataset_schema.json"
+  }
+}

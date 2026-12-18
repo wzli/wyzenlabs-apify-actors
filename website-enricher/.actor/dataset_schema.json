@@ -1,0 +1,24 @@
+{
+  "actorSpecification": 1,
+  "fields": {},
+  "views": {
+    "overview": {
+      "title": "Enriched Websites",
+      "transformation": {
+        "fields": ["domain", "statusCode", "title", "emails", "phones", "techStack", "socialLinks"]
+      },
+      "display": {
+        "component": "table",
+        "properties": {
+          "domain": { "label": "Domain", "format": "text" },
+          "statusCode": { "label": "HTTP", "format": "number" },
+          "title": { "label": "Title", "format": "text" },
+          "emails": { "label": "Emails", "format": "array" },
+          "phones": { "label": "Phones", "format": "array" },
+          "techStack": { "label": "Tech Stack", "format": "array" },
+          "socialLinks": { "label": "Socials", "format": "object" }
+        }
+      }
+    }
+  }
+}

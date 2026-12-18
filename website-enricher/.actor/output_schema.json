@@ -1,0 +1,11 @@
+{
+  "actorOutputSchemaVersion": 1,
+  "title": "Website Enricher Output",
+  "properties": {
+    "companies": {
+      "type": "string",
+      "title": "Enriched Company Dataset",
+      "template": "{{links.apiDefaultDatasetUrl}}/items"
+    }
+  }
+}

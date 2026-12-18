@@ -1,0 +1,28 @@
+{
+  "title": "Website Contacts & Tech Stack Enricher Input",
+  "type": "object",
+  "schemaVersion": 1,
+  "properties": {
+    "urls": {
+      "title": "Company Website URLs",
+      "type": "array",
+      "description": "List of company domains or URLs to enrich.",
+      "editor": "stringList",
+      "prefill": ["https://apify.com", "https://stripe.com"]
+    },
+    "crawlContactPage": {
+      "title": "Follow /contact or /about Link",
+      "type": "boolean",
+      "description": "Also fetch up to 1 discovered /contact or /about page per domain if no email is found on homepage.",
+      "default": true
+    },
+    "maxItems": {
+      "title": "Max Websites",
+      "type": "integer",
+      "description": "Maximum number of URLs to process (1-500).",
+      "minimum": 1,
+      "maximum": 500,
+      "default": 50
+    }
+  }
+}

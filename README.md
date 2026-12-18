@@ -11,10 +11,11 @@ Lightweight, deterministic data Actors and Model Context Protocol (MCP) tools po
 | **Sitemap, `llms.txt`, Broken-Link & SEO/GEO Audit** | `robots.txt` + `llms.txt` + XML/gzip sitemaps + HTML | `$0.002 / URL` (no start fee) | [Run on Apify](https://apify.com/wyzenlabs/sitemap-llms-txt-seo-geo-audit) |
 | **USASpending Federal Contracts & Grants Intelligence** | Official USASpending.gov v2 API | `$0.003 / award` (no start fee) | [Run on Apify](https://apify.com/wyzenlabs/usaspending-federal-contracts-grants) |
 | **Greenhouse, Lever & Ashby ATS Career Jobs Feed** | Greenhouse, Lever & Ashby public JSON APIs | `$0.002 / job` (no start fee) | [Run on Apify](https://apify.com/wyzenlabs/ats-career-jobs-intelligence) |
+| **Website Contacts, Emails, Socials & Tech Stack Enricher** | Direct HTTP HTML/headers + JSON-LD + `/contact` | `$0.002 / website` (no start fee) | [Run on Apify](https://apify.com/wyzenlabs/website-contacts-tech-stack-enricher) |
 
 ## Use with MCP Clients
 
-All five Actors expose schemas compatible with Apify's hosted MCP server (`https://mcp.apify.com`), allowing Claude, Cursor, Codex, and custom agents to invoke them on demand with Pay-Per-Event metering.
+All six Actors expose schemas compatible with Apify's hosted MCP server (`https://mcp.apify.com`), allowing Claude, Cursor, Codex, and custom agents to invoke them on demand with Pay-Per-Event metering.
 
 ## Local CLI Usage
 
@@ -26,4 +27,5 @@ python3 domain-intel/main.py '{"domains":["stripe.com","apify.com"],"maxItems":5
 python3 site-audit-llms/main.py '{"startUrls":["https://docs.apify.com"],"discoverFromSitemap":false,"maxUrls":3}'
 python3 usaspending-contracts/main.py '{"awardCategory":"contracts","daysBack":30,"maxItems":5}'
 python3 ats-jobs/main.py '{"boards":["greenhouse:stripe","ashby:linear"],"maxItems":5}'
+python3 website-enricher/main.py '{"urls":["https://apify.com","https://stripe.com"],"maxItems":5}'
 ```
