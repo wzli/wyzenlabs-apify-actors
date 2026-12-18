@@ -1,0 +1,41 @@
+{
+  "actorSpecification": 1,
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "fields": {
+    "type": "object",
+    "properties": {
+      "awardId": { "type": "string" },
+      "recipientName": { "type": "string" },
+      "recipientUei": { "type": "string" },
+      "awardAmountUsd": { "type": ["number", "null"] },
+      "awardingAgency": { "type": "string" },
+      "awardType": { "type": "string" },
+      "startDate": { "type": "string" },
+      "endDate": { "type": "string" },
+      "naicsCode": { "type": "string" },
+      "pscCode": { "type": "string" },
+      "placeState": { "type": "string" },
+      "description": { "type": "string" },
+      "usaSpendingUrl": { "type": "string" }
+    },
+    "required": ["awardId", "recipientName"]
+  },
+  "views": {
+    "overview": {
+      "title": "Overview",
+      "transformation": {
+        "fields": [
+          "awardId",
+          "recipientName",
+          "awardAmountUsd",
+          "awardingAgency",
+          "naicsCode",
+          "placeState",
+          "startDate",
+          "usaSpendingUrl"
+        ]
+      },
+      "display": { "component": "table" }
+    }
+  }
+}

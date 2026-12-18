@@ -1,0 +1,44 @@
+{
+  "actorSpecification": 1,
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "fields": {
+    "type": "object",
+    "properties": {
+      "domain": { "type": "string", "description": "Normalized domain name." },
+      "registrationStatus": { "type": "string", "description": "registered, available, or unknown." },
+      "registrar": { "type": "string", "description": "Accredited domain registrar." },
+      "expiresAt": { "type": "string", "description": "RDAP expiration timestamp." },
+      "daysUntilExpiry": { "type": ["integer", "null"], "description": "Days remaining before domain expiration." },
+      "dnsProvider": { "type": "string", "description": "Detected authoritative DNS host." },
+      "emailProvider": { "type": "string", "description": "Detected email host from MX records." },
+      "hasSpf": { "type": "boolean" },
+      "spfPolicy": { "type": "string" },
+      "hasDmarc": { "type": "boolean" },
+      "dmarcPolicy": { "type": "string" },
+      "emailSecurityScore": { "type": "integer", "description": "0-100 email authentication posture score." },
+      "tlsValid": { "type": "boolean" },
+      "tlsDaysRemaining": { "type": ["integer", "null"] },
+      "httpStatus": { "type": ["integer", "null"] },
+      "hasHsts": { "type": "boolean" }
+    },
+    "required": ["domain", "registrationStatus"]
+  },
+  "views": {
+    "overview": {
+      "title": "Overview",
+      "transformation": {
+        "fields": [
+          "domain",
+          "registrationStatus",
+          "registrar",
+          "daysUntilExpiry",
+          "emailProvider",
+          "dmarcPolicy",
+          "emailSecurityScore",
+          "tlsDaysRemaining"
+        ]
+      },
+      "display": { "component": "table" }
+    }
+  }
+}

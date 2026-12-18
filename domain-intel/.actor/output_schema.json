@@ -1,0 +1,13 @@
+{
+  "actorOutputSchemaVersion": 1,
+  "title": "Domain Intelligence Output",
+  "description": "Normalized domain RDAP, DNS, email authentication, and TLS inspection records.",
+  "properties": {
+    "domains": {
+      "type": "string",
+      "title": "Domain Intelligence Dataset",
+      "description": "Dataset containing all inspected domains.",
+      "template": "{{links.apiDefaultDatasetUrl}}/items"
+    }
+  }
+}

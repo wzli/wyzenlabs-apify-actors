@@ -1,0 +1,13 @@
+{
+  "actorOutputSchemaVersion": 1,
+  "title": "Site Audit & llms.txt Output",
+  "description": "Structured technical SEO, GEO/llms.txt, sitemap, and broken-link audit results.",
+  "properties": {
+    "audits": {
+      "type": "string",
+      "title": "Site Audit Dataset",
+      "description": "Dataset containing all audited URLs and SEO/GEO metrics.",
+      "template": "{{links.apiDefaultDatasetUrl}}/items"
+    }
+  }
+}

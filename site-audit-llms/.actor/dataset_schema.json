@@ -1,0 +1,44 @@
+{
+  "actorSpecification": 1,
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "fields": {
+    "type": "object",
+    "properties": {
+      "url": { "type": "string" },
+      "finalUrl": { "type": "string" },
+      "httpStatus": { "type": "integer" },
+      "responseTimeMs": { "type": "number" },
+      "hasRobotsTxt": { "type": "boolean" },
+      "hasLlmsTxt": { "type": "boolean" },
+      "hasLlmsFullTxt": { "type": "boolean" },
+      "sitemapUrlsDiscovered": { "type": "integer" },
+      "title": { "type": "string" },
+      "metaDescription": { "type": "string" },
+      "canonicalUrl": { "type": "string" },
+      "h1Count": { "type": "integer" },
+      "wordCount": { "type": "integer" },
+      "jsonLdTypes": { "type": "array", "items": { "type": "string" } },
+      "brokenLinksCount": { "type": "integer" },
+      "seoGeoScore": { "type": "integer" }
+    },
+    "required": ["url", "httpStatus"]
+  },
+  "views": {
+    "overview": {
+      "title": "Overview",
+      "transformation": {
+        "fields": [
+          "url",
+          "httpStatus",
+          "hasLlmsTxt",
+          "sitemapUrlsDiscovered",
+          "title",
+          "h1Count",
+          "brokenLinksCount",
+          "seoGeoScore"
+        ]
+      },
+      "display": { "component": "table" }
+    }
+  }
+}

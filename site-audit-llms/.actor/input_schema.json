@@ -1,0 +1,38 @@
+{
+  "title": "Site Audit & llms.txt Checker Input",
+  "description": "Audit one or more websites across sitemaps, llms.txt, broken links, and structured metadata.",
+  "type": "object",
+  "schemaVersion": 1,
+  "properties": {
+    "startUrls": {
+      "title": "Start URLs or Domains",
+      "type": "array",
+      "description": "Seed URLs or domains to audit (e.g. https://apify.com).",
+      "editor": "stringList"
+    },
+    "discoverFromSitemap": {
+      "title": "Discover Pages from Sitemap",
+      "type": "boolean",
+      "description": "Automatically parse robots.txt, sitemap.xml, and sitemap indexes (including .xml.gz) to audit discovered pages.",
+      "default": true,
+      "editor": "checkbox"
+    },
+    "checkBrokenLinks": {
+      "title": "Check Outgoing Links for 4xx/5xx Errors",
+      "type": "boolean",
+      "description": "Verify up to 15 unique links per page for HTTP 4xx/5xx broken links.",
+      "default": true,
+      "editor": "checkbox"
+    },
+    "maxUrls": {
+      "title": "Max URLs to Audit",
+      "type": "integer",
+      "description": "Maximum number of URLs to audit per run (capped at 500).",
+      "minimum": 1,
+      "maximum": 500,
+      "default": 50,
+      "editor": "number"
+    }
+  },
+  "required": ["startUrls"]
+}

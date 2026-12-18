@@ -1,0 +1,49 @@
+{
+  "actorSpecification": 1,
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "fields": {
+    "type": "object",
+    "properties": {
+      "cik": { "type": "string", "description": "10-digit SEC Central Index Key." },
+      "accessionNumber": { "type": "string", "description": "SEC EDGAR accession number." },
+      "fileDate": { "type": "string", "description": "Filing date (YYYY-MM-DD)." },
+      "submissionType": { "type": "string", "description": "Form submission type (D or D/A)." },
+      "isAmendment": { "type": "boolean", "description": "True if filing is an amendment." },
+      "entityName": { "type": "string", "description": "Primary issuer legal name." },
+      "entityType": { "type": "string", "description": "Issuer legal structure." },
+      "jurisdictionOfInc": { "type": "string", "description": "State or country of incorporation." },
+      "yearOfInc": { "type": "string", "description": "Year of incorporation." },
+      "phone": { "type": "string", "description": "Issuer contact phone number." },
+      "industryGroup": { "type": "string", "description": "SEC Form D industry group." },
+      "isPooledFund": { "type": "boolean", "description": "True if classified as a pooled investment fund." },
+      "revenueRange": { "type": "string", "description": "Declared issuer revenue range." },
+      "totalOfferingAmountUsd": { "type": ["integer", "null"], "description": "Total offering size in USD (null if indefinite)." },
+      "totalAmountSoldUsd": { "type": ["integer", "null"], "description": "Amount already sold in USD." },
+      "totalRemainingUsd": { "type": ["integer", "null"], "description": "Remaining offering amount in USD." },
+      "minimumInvestmentUsd": { "type": ["integer", "null"], "description": "Minimum accepted investment in USD." },
+      "totalInvestors": { "type": ["integer", "null"], "description": "Number of existing investors." },
+      "filingUrl": { "type": "string", "description": "SEC EDGAR filing index URL." },
+      "xmlUrl": { "type": "string", "description": "Direct SEC EDGAR primary_doc.xml URL." }
+    },
+    "required": ["cik", "accessionNumber", "entityName", "xmlUrl"]
+  },
+  "views": {
+    "overview": {
+      "title": "Overview",
+      "transformation": {
+        "fields": [
+          "fileDate",
+          "entityName",
+          "industryGroup",
+          "totalOfferingAmountUsd",
+          "totalAmountSoldUsd",
+          "isPooledFund",
+          "filingUrl"
+        ]
+      },
+      "display": {
+        "component": "table"
+      }
+    }
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "actorSpecification": 1,
+  "name": "domain-rdap-dns-email-intelligence",
+  "title": "Domain RDAP, Availability, Email Auth & TLS Inspector",
+  "description": "Bulk domain availability via official RDAP, registrar/expiry dates, DNS & email provider detection, SPF/DMARC/BIMI security scoring, TLS cert expiry, and HTTP security headers.",
+  "version": "0.1",
+  "input": "./input_schema.json",
+  "output": "./output_schema.json",
+  "dockerfile": "../Dockerfile",
+  "storages": {
+    "dataset": "./dataset_schema.json"
+  }
+}

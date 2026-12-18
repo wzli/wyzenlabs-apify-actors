@@ -1,0 +1,85 @@
+{
+  "title": "SEC EDGAR Form D Intelligence Input",
+  "description": "Query official SEC EDGAR Form D capital-raise filings and extract full XML details.",
+  "type": "object",
+  "schemaVersion": 1,
+  "properties": {
+    "dateRange": {
+      "title": "Date Range",
+      "type": "string",
+      "description": "Relative lookback window when custom dates are not provided.",
+      "enum": ["1d", "7d", "30d", "1y", "5y"],
+      "default": "7d",
+      "editor": "select"
+    },
+    "startDate": {
+      "title": "Custom Start Date (YYYY-MM-DD)",
+      "type": "string",
+      "description": "Optional custom start date (requires endDate).",
+      "editor": "textfield"
+    },
+    "endDate": {
+      "title": "Custom End Date (YYYY-MM-DD)",
+      "type": "string",
+      "description": "Optional custom end date (requires startDate).",
+      "editor": "textfield"
+    },
+    "query": {
+      "title": "Keyword Query",
+      "type": "string",
+      "description": "Optional full-text query against SEC EDGAR Form D filings (e.g. \"artificial intelligence\" or \"robotics\").",
+      "editor": "textfield"
+    },
+    "states": {
+      "title": "Issuer States",
+      "type": "array",
+      "description": "Filter by two-letter US state codes (e.g. CA, NY, TX).",
+      "editor": "stringList"
+    },
+    "industryGroups": {
+      "title": "Industry Groups",
+      "type": "array",
+      "description": "Exact SEC Form D industry groups to keep (e.g. Technology, Biotechnology, Health Care).",
+      "editor": "stringList"
+    },
+    "excludePooledFunds": {
+      "title": "Exclude Pooled Investment Funds",
+      "type": "boolean",
+      "description": "Skip hedge funds, VC funds, and investment trusts to surface operating companies only.",
+      "default": false,
+      "editor": "checkbox"
+    },
+    "includeAmendments": {
+      "title": "Include Form D/A Amendments",
+      "type": "boolean",
+      "description": "Include Form D/A amendments alongside initial Form D filings.",
+      "default": false,
+      "editor": "checkbox"
+    },
+    "minOfferingUsd": {
+      "title": "Minimum Offering Amount (USD)",
+      "type": "integer",
+      "description": "Only include filings whose total offering amount is at least this USD figure.",
+      "minimum": 0,
+      "default": 0,
+      "editor": "number"
+    },
+    "minSoldUsd": {
+      "title": "Minimum Amount Sold (USD)",
+      "type": "integer",
+      "description": "Only include filings with at least this much USD already sold.",
+      "minimum": 0,
+      "default": 0,
+      "editor": "number"
+    },
+    "maxItems": {
+      "title": "Max Filings",
+      "type": "integer",
+      "description": "Maximum number of matched Form D filings to return (capped at 500).",
+      "minimum": 1,
+      "maximum": 500,
+      "default": 25,
+      "editor": "number"
+    }
+  }
+}

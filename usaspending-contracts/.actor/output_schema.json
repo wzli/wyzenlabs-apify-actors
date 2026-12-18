@@ -1,0 +1,13 @@
+{
+  "actorOutputSchemaVersion": 1,
+  "title": "USASpending Federal Awards Output",
+  "description": "Normalized US federal contract and grant award records from USASpending.gov.",
+  "properties": {
+    "awards": {
+      "type": "string",
+      "title": "Federal Awards Dataset",
+      "description": "Dataset containing matched US federal awards.",
+      "template": "{{links.apiDefaultDatasetUrl}}/items"
+    }
+  }
+}

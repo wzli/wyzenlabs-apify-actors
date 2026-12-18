@@ -1,0 +1,87 @@
+{
+  "title": "USASpending Federal Awards Input",
+  "description": "Search official US federal contracts, IDVs, or grants directly via USASpending.gov API.",
+  "type": "object",
+  "schemaVersion": 1,
+  "properties": {
+    "awardCategory": {
+      "title": "Award Category",
+      "type": "string",
+      "description": "Federal award category to search.",
+      "enum": ["contracts", "idvs", "grants", "loans"],
+      "default": "contracts",
+      "editor": "select"
+    },
+    "daysBack": {
+      "title": "Lookback Days",
+      "type": "integer",
+      "description": "Number of days back when custom dates are omitted.",
+      "minimum": 1,
+      "maximum": 3650,
+      "default": 30,
+      "editor": "number"
+    },
+    "startDate": {
+      "title": "Custom Start Date (YYYY-MM-DD)",
+      "type": "string",
+      "description": "Optional start date filter (requires endDate).",
+      "editor": "textfield"
+    },
+    "endDate": {
+      "title": "Custom End Date (YYYY-MM-DD)",
+      "type": "string",
+      "description": "Optional end date filter (requires startDate).",
+      "editor": "textfield"
+    },
+    "keywords": {
+      "title": "Keywords",
+      "type": "array",
+      "description": "Filter awards matching any keyword (e.g. cybersecurity, cloud, logistics).",
+      "editor": "stringList"
+    },
+    "naicsCodes": {
+      "title": "NAICS Codes",
+      "type": "array",
+      "description": "Filter by 2-to-6 digit NAICS industry codes (e.g. 541511, 541512).",
+      "editor": "stringList"
+    },
+    "states": {
+      "title": "Place of Performance States",
+      "type": "array",
+      "description": "Two-letter US state codes (e.g. VA, CA, TX).",
+      "editor": "stringList"
+    },
+    "minAmountUsd": {
+      "title": "Minimum Award Amount (USD)",
+      "type": "number",
+      "description": "Minimum federal award obligation amount in USD.",
+      "minimum": 0,
+      "default": 0,
+      "editor": "number"
+    },
+    "maxAmountUsd": {
+      "title": "Maximum Award Amount (USD)",
+      "type": "number",
+      "description": "Maximum federal award obligation amount in USD (0 = no upper limit).",
+      "minimum": 0,
+      "default": 0,
+      "editor": "number"
+    },
+    "includeAwardDetail": {
+      "title": "Enrich Recipient Business Categories & Address",
+      "type": "boolean",
+      "description": "Fetch full award endpoint for recipient city/state/ZIP and business types (8a, small business, etc.).",
+      "default": false,
+      "editor": "checkbox"
+    },
+    "maxItems": {
+      "title": "Max Awards",
+      "type": "integer",
+      "description": "Maximum number of awards to return per run (capped at 500).",
+      "minimum": 1,
+      "maximum": 500,
+      "default": 50,
+      "editor": "number"
+    }
+  }
+}

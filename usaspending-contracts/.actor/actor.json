@@ -1,0 +1,13 @@
+{
+  "actorSpecification": 1,
+  "name": "usaspending-federal-contracts-grants",
+  "title": "USASpending Federal Contracts & Grants Intelligence",
+  "description": "Query official US federal contract, IDV, and grant awards from USASpending.gov by keyword, NAICS code, state, date window, and award value with recipient UEI and agency data.",
+  "version": "0.1",
+  "input": "./input_schema.json",
+  "output": "./output_schema.json",
+  "dockerfile": "../Dockerfile",
+  "storages": {
+    "dataset": "./dataset_schema.json"
+  }
+}

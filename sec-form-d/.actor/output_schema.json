@@ -1,0 +1,13 @@
+{
+  "actorOutputSchemaVersion": 1,
+  "title": "SEC EDGAR Form D Output",
+  "description": "Normalized SEC Form D private placement filings extracted from official EDGAR XML.",
+  "properties": {
+    "filings": {
+      "type": "string",
+      "title": "SEC Form D Filings Dataset",
+      "description": "Dataset containing all matched and parsed Form D filings.",
+      "template": "{{links.apiDefaultDatasetUrl}}/items"
+    }
+  }
+}

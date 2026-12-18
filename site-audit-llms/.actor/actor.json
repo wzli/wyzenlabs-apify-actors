@@ -1,0 +1,13 @@
+{
+  "actorSpecification": 1,
+  "name": "sitemap-llms-txt-seo-geo-audit",
+  "title": "Sitemap, llms.txt, Broken-Link & SEO/GEO Audit",
+  "description": "Extract sitemaps (including gzipped indexes), check llms.txt & robots.txt, audit HTTP status & broken links, extract JSON-LD/OpenGraph/canonical tags, and score SEO/GEO readiness.",
+  "version": "0.1",
+  "input": "./input_schema.json",
+  "output": "./output_schema.json",
+  "dockerfile": "../Dockerfile",
+  "storages": {
+    "dataset": "./dataset_schema.json"
+  }
+}

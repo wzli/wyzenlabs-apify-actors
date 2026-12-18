@@ -1,0 +1,56 @@
+{
+  "title": "Domain RDAP, DNS & Email-Auth Input",
+  "description": "Inspect specific domains or generate name x TLD availability combinations.",
+  "type": "object",
+  "schemaVersion": 1,
+  "properties": {
+    "domains": {
+      "title": "Domains or URLs",
+      "type": "array",
+      "description": "List of domains or URLs to inspect (e.g. stripe.com, openai.com).",
+      "editor": "stringList"
+    },
+    "namePrefixes": {
+      "title": "Brand / Keyword Prefixes (Optional Matrix)",
+      "type": "array",
+      "description": "Optional prefixes combined with TLDs below to check bulk availability.",
+      "editor": "stringList"
+    },
+    "tlds": {
+      "title": "TLDs for Matrix (Optional)",
+      "type": "array",
+      "description": "TLDs to combine with namePrefixes (e.g. com, ai, io, dev).",
+      "editor": "stringList"
+    },
+    "includeDnsAndEmailAuth": {
+      "title": "Include DNS, MX, SPF, DMARC & BIMI",
+      "type": "boolean",
+      "description": "Resolve A/AAAA/NS/MX/TXT records, email provider, and email security score.",
+      "default": true,
+      "editor": "checkbox"
+    },
+    "includeTlsAndHttp": {
+      "title": "Include TLS Certificate & HTTP Security Headers",
+      "type": "boolean",
+      "description": "Inspect TLS certificate expiry/issuer and HSTS/CSP/X-Frame-Options headers.",
+      "default": true,
+      "editor": "checkbox"
+    },
+    "chargeOnlyDefiniteStatus": {
+      "title": "Only Charge Definite Availability/Registered Status",
+      "type": "boolean",
+      "description": "Skip PPE charge if RDAP returns an unknown/error status.",
+      "default": true,
+      "editor": "checkbox"
+    },
+    "maxItems": {
+      "title": "Max Domains",
+      "type": "integer",
+      "description": "Maximum number of domains to check per run (capped at 500).",
+      "minimum": 1,
+      "maximum": 500,
+      "default": 100,
+      "editor": "number"
+    }
+  }
+}
