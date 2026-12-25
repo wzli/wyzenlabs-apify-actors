@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import html
+import ipaddress
 import json
 import re
+import socket
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -21,6 +23,7 @@ TITLE_RE = re.compile(r'<title[^>]*>(.*?)</title>', re.I | re.S)
 LINK_RE = re.compile(r'<a\s[^>]*href=["\']([^"\']+)["\']', re.I)
 LD_JSON_RE = re.compile(r'<script[^>]+type=["\']application/ld\+json["\'][^>]*>(.*?)</script>', re.I | re.S)
 
+GA4_RE = re.compile(r'gtag/js\?id=G-[A-Z0-9]{6,12}|["\']G-[A-Z0-9]{8,12}["\']')
 IGNORE_EMAIL_EXTS = ('.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg', '.css', '.js', '.woff', '.woff2')
 IGNORE_EMAIL_DOMAINS = ('example.com', 'example.org', 'sentry.io', 'wixpress.com', 'yourdomain.com', 'domain.com')
 
@@ -41,7 +44,7 @@ TECH_SIGNATURES: dict[str, tuple[str, ...]] = {
     'PayPal': ('paypal.com/sdk', 'paypalobjects.com'),
     'Adyen': ('checkoutshopper', 'adyen.com'),
     'Klarna': ('x.klarnacdn.net', 'klarna-payments'),
-    'Google Analytics 4': ('gtag/js?id=G-', 'G-'),
+    'Google Analytics 4': ('gtag/js?id=G-',),
     'Google Tag Manager': ('googletagmanager.com/gtm.js', 'GTM-'),
     'Meta Pixel': ('connect.facebook.net/en_US/fbevents.js', 'fbq('),
     'HubSpot': ('js.hs-scripts.com', 'hsforms.net'),
@@ -65,34 +68,98 @@ SOCIAL_HOSTS = {
 }
 
 
+def _is_global_ip(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
+        return ip.ipv4_mapped.is_global
+    return ip.is_global
+
+
+def _validate_host_literal(host: str) -> None:
+    clean = (host or '').strip().strip('[]').rstrip('.')
+    if not clean or clean.lower() == 'localhost' or clean.lower().endswith('.localhost'):
+        raise ValueError(f'Blocked non-public host: {host}')
+    try:
+        ip = ipaddress.ip_address(clean)
+    except ValueError:
+        return
+    if not _is_global_ip(ip):
+        raise ValueError(f'Blocked non-global IP: {ip}')
+
+
+def _validate_public_url(url: str) -> None:
+    parts = urllib.parse.urlsplit(url)
+    scheme = parts.scheme.lower()
+    if scheme not in {'http', 'https'} or not parts.hostname:
+        raise ValueError(f'Blocked disallowed URL scheme or host: {url}')
+    _validate_host_literal(parts.hostname)
+    clean = parts.hostname.strip().strip('[]').rstrip('.')
+    try:
+        ipaddress.ip_address(clean)
+        return
+    except ValueError:
+        pass
+    port = parts.port or (443 if scheme == 'https' else 80)
+    infos = socket.getaddrinfo(clean, port, type=socket.SOCK_STREAM)
+    if not infos:
+        raise ValueError(f'Host did not resolve: {clean}')
+    for info in infos:
+        resolved_ip = ipaddress.ip_address(info[4][0].split('%', 1)[0])
+        if not _is_global_ip(resolved_ip):
+            raise ValueError(f'Blocked non-global IP for {clean}: {resolved_ip}')
+
+
+class _SafeRedirectHandler(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        resolved = urllib.parse.urljoin(req.full_url, newurl)
+        _validate_public_url(resolved)
+        return super().redirect_request(req, fp, code, msg, headers, resolved)
+
+
 def normalize_url(raw: str) -> str | None:
     s = raw.strip()
     if not s:
         return None
-    if not s.startswith(('http://', 'https://')):
+    if '://' not in s:
         s = 'https://' + s
     p = urllib.parse.urlparse(s)
-    if p.scheme not in {'http', 'https'} or not p.netloc or '.' not in p.netloc:
+    if p.scheme.lower() not in {'http', 'https'} or not p.hostname or '.' not in p.netloc:
         return None
-    return urllib.parse.urlunparse((p.scheme, p.netloc.lower(), p.path or '/', '', p.query, ''))
-
-
-def _default_fetch(url: str) -> tuple[int, dict[str, str], str]:
-    req = urllib.request.Request(url, headers={'User-Agent': USER_AGENT, 'Accept': 'text/html,application/xhtml+xml'})
     try:
-        with urllib.request.urlopen(req, timeout=12) as resp:
+        _validate_host_literal(p.hostname)
+    except ValueError:
+        return None
+    return urllib.parse.urlunparse((p.scheme.lower(), p.netloc.lower(), p.path or '/', '', p.query, ''))
+
+
+def _default_fetch(url: str) -> tuple[int, str, dict[str, str], str]:
+    _validate_public_url(url)
+    req = urllib.request.Request(url, headers={'User-Agent': USER_AGENT, 'Accept': 'text/html,application/xhtml+xml'})
+    opener = urllib.request.build_opener(_SafeRedirectHandler())
+    try:
+        with opener.open(req, timeout=12) as resp:
             hdrs = {k.lower(): v for k, v in resp.headers.items()}
             body = resp.read(MAX_BYTES).decode('utf-8', 'ignore')
-            return resp.status, hdrs, body
+            return resp.status, resp.geturl() or url, hdrs, body
     except urllib.error.HTTPError as exc:
         hdrs = {k.lower(): v for k, v in (exc.headers.items() if exc.headers else [])}
         body = exc.read(MAX_BYTES).decode('utf-8', 'ignore') if exc.fp else ''
-        return exc.code, hdrs, body
+        return exc.code, exc.geturl() or url, hdrs, body
+
+
+def _unpack_fetch(res: tuple, fallback_url: str) -> tuple[int, str, dict[str, str], str]:
+    if len(res) == 4:
+        status, final_url, hdrs, body = res
+        return status, final_url or fallback_url, hdrs, body
+    status, hdrs, body = res
+    return status, fallback_url, hdrs, body
 
 
 def extract_emails(text: str) -> list[str]:
+    decoded = html.unescape(text)
+    candidates = list(EMAIL_RE.findall(decoded))
+    candidates.extend(f'{user}@{host}.{tld}' for user, host, tld in OBFUSCATED_EMAIL_RE.findall(decoded))
     found = set()
-    for m in EMAIL_RE.findall(html.unescape(text)):
+    for m in candidates:
         low = m.lower()
         if any(low.endswith(ext) for ext in IGNORE_EMAIL_EXTS):
             continue
@@ -100,10 +167,6 @@ def extract_emails(text: str) -> list[str]:
         if dom in IGNORE_EMAIL_DOMAINS or '..' in dom:
             continue
         found.add(low)
-    for user, host, tld in OBFUSCATED_EMAIL_RE.findall(text):
-        cand = f'{user}@{host}.{tld}'.lower()
-        if not any(cand.endswith(ext) for ext in IGNORE_EMAIL_EXTS):
-            found.add(cand)
     return sorted(found)[:15]
 
 
@@ -127,7 +190,10 @@ def detect_tech_stack(body: str, headers: dict[str, str]) -> list[str]:
         detected.append('PHP')
 
     for name, needles in TECH_SIGNATURES.items():
-        if any(n in body for n in needles):
+        if name == 'Google Analytics 4':
+            if GA4_RE.search(body):
+                detected.append(name)
+        elif any(n in body for n in needles):
             detected.append(name)
     return sorted(set(detected))
 
@@ -162,7 +228,7 @@ def enrich_website(
     raw_url: str,
     *,
     crawl_contact_page: bool = True,
-    fetcher: Callable[[str], tuple[int, dict[str, str], str]] = _default_fetch,
+    fetcher: Callable[[str], tuple] = _default_fetch,
 ) -> dict:
     url = normalize_url(raw_url)
     if not url:
@@ -171,9 +237,10 @@ def enrich_website(
     parsed = urllib.parse.urlparse(url)
     domain = parsed.netloc
     try:
-        status, hdrs, body = fetcher(url)
+        status, final_url, hdrs, body = _unpack_fetch(fetcher(url), url)
     except Exception as exc:
         return {'url': url, 'domain': domain, 'statusCode': None, 'error': str(exc)[:180]}
+    final_domain = urllib.parse.urlparse(final_url).netloc.lower() or domain
 
     title_m = TITLE_RE.search(body)
     title = html.unescape(re.sub(r'\s+', ' ', title_m.group(1)).strip())[:160] if title_m else ''
@@ -189,10 +256,11 @@ def enrich_website(
         for href in hrefs:
             low = href.lower()
             if any(k in low for k in ('/contact', 'contact-us', '/about')):
-                cand_url = urllib.parse.urljoin(url, href)
-                if urllib.parse.urlparse(cand_url).netloc == domain:
+                cand_url = urllib.parse.urljoin(final_url, href)
+                cand_parsed = urllib.parse.urlparse(cand_url)
+                if cand_parsed.scheme.lower() in {'http', 'https'} and cand_parsed.netloc.lower() == final_domain:
                     try:
-                        c_stat, _, c_body = fetcher(cand_url)
+                        c_stat, _, _, c_body = _unpack_fetch(fetcher(cand_url), cand_url)
                         if c_stat < 400:
                             contact_page_used = cand_url
                             emails = extract_emails(c_body)

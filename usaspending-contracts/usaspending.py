@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import urllib.error
+import urllib.parse
 import urllib.request
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
@@ -91,12 +92,16 @@ def build_search_payload(q: AwardQuery, *, page: int = 1, limit: int = 50) -> di
             bounds['upper_bound'] = float(q.max_amount_usd)
         filters['award_amounts'] = [bounds]
 
+    is_loans = q.award_category.lower() == 'loans'
+    amount_field = 'Loan Value' if is_loans else 'Award Amount'
+    fields = [amount_field if f == 'Award Amount' else f for f in SEARCH_FIELDS]
+
     return {
-        'fields': SEARCH_FIELDS,
+        'fields': fields,
         'filters': filters,
         'page': page,
         'limit': max(1, min(limit, 100)),
-        'sort': 'Award Amount',
+        'sort': amount_field,
         'order': 'desc',
         'subawards': False,
     }
@@ -114,12 +119,14 @@ def _http_json(url: str, payload: dict | None = None, timeout: float = 20.0) -> 
 
 def normalize_award(row: dict, detail: dict | None = None) -> dict:
     gen_id = row.get('generated_internal_id') or ''
+    encoded_id = urllib.parse.quote(str(gen_id), safe='') if gen_id else ''
+    amount = row.get('Loan Value') if row.get('Loan Value') is not None else row.get('Award Amount')
     out = {
         'awardId': row.get('Award ID') or '',
         'generatedInternalId': gen_id,
         'recipientName': row.get('Recipient Name') or '',
         'recipientUei': row.get('Recipient UEI') or '',
-        'awardAmountUsd': row.get('Award Amount'),
+        'awardAmountUsd': amount,
         'awardingAgency': row.get('Awarding Agency') or '',
         'awardingSubAgency': row.get('Awarding Sub Agency') or '',
         'fundingAgency': row.get('Funding Agency') or '',
@@ -131,7 +138,7 @@ def normalize_award(row: dict, detail: dict | None = None) -> dict:
         'placeState': row.get('Place of Performance State Code') or '',
         'placeCountry': row.get('Place of Performance Country Code') or '',
         'description': row.get('Description') or '',
-        'usaSpendingUrl': f'https://www.usaspending.gov/award/{gen_id}' if gen_id else '',
+        'usaSpendingUrl': f'https://www.usaspending.gov/award/{encoded_id}' if encoded_id else '',
     }
     if detail:
         rec = detail.get('recipient') or {}
@@ -156,12 +163,12 @@ def iter_awards(
 ) -> list[dict]:
     req_fn = requester or _http_json
     limit = q.bounded_max_items()
+    page_limit = min(100, max(10, limit))
     results: list[dict] = []
     seen_ids: set[str] = set()
     page = 1
 
     while len(results) < limit:
-        page_limit = min(100, max(10, limit - len(results)))
         payload = build_search_payload(q, page=page, limit=page_limit)
         data = req_fn(USASPENDING_SEARCH_URL, payload)
         rows = data.get('results') or []
@@ -177,7 +184,8 @@ def iter_awards(
             detail = None
             if q.include_award_detail and row.get('generated_internal_id'):
                 try:
-                    detail = req_fn(f"{USASPENDING_AWARD_URL}{row['generated_internal_id']}/", None)
+                    encoded_id = urllib.parse.quote(str(row['generated_internal_id']), safe='')
+                    detail = req_fn(f'{USASPENDING_AWARD_URL}{encoded_id}/', None)
                 except Exception:
                     detail = None
             results.append(normalize_award(row, detail))

@@ -32,6 +32,45 @@ class AtsJobsTests(unittest.TestCase):
         self.assertEqual(rows[1]['ats'], 'lever')
         self.assertIn('180000-220000', rows[1]['compensation'])
 
+    def test_regressions_ashby_comp_lever_fields_keywords_and_errors(self) -> None:
+        seen_urls: list[str] = []
+
+        def fake_fetch(url: str):
+            seen_urls.append(url)
+            if 'broken' in url:
+                raise RuntimeError('404 not found')
+            if 'greenhouse.io' in url:
+                return {'jobs': [
+                    {'id': 10, 'title': 'Backend Role', 'departments': [], 'location': {'name': 'SF'}, 'content': '<p>Python services</p>'},
+                ]}
+            if 'lever.co' in url:
+                return [{
+                    'id': 'l2',
+                    'text': 'Python Engineer',
+                    'categories': {'location': 'Remote'},
+                    'createdAt': 1700000000000,
+                    'salaryRange': {'currency': None, 'min': 150000, 'max': None, 'interval': None},
+                    'descriptionPlain': 'Python backend',
+                }]
+            return {'jobs': [
+                {'id': 'a2', 'title': 'Python Staff', 'location': 'Remote', 'compensation': {'compensationTierSummary': '$200K'}},
+            ]}
+
+        q = AtsQuery(
+            boards=('greenhouse:broken', 'greenhouse:acme', 'lever:beta', 'ashby:gamma'),
+            keywords=('python',),
+            include_description=False,
+            max_items=10,
+        )
+        rows = list(iter_ats_jobs(q, fetcher=fake_fetch))
+        self.assertEqual(len(rows), 3)
+        self.assertTrue(any('boards/acme/jobs?content=true' in u for u in seen_urls))
+        self.assertTrue(any('includeCompensation=true' in u for u in seen_urls))
+        self.assertTrue(all(r['descriptionText'] == '' for r in rows))
+        self.assertEqual(rows[1]['publishedAt'], '2023-11-14T22:13:20+00:00')
+        self.assertEqual(rows[1]['compensation'], 'USD 150000-/yr')
+        self.assertEqual(rows[2]['compensation'], '$200K')
+
 
 if __name__ == '__main__':
     unittest.main()

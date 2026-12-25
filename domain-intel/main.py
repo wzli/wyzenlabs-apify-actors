@@ -42,10 +42,13 @@ async def run_apify() -> None:
 
         async def check_one(dom: str) -> dict:
             async with sem:
-                return await loop.run_in_executor(
-                    None,
-                    lambda: inspect_domain(dom, include_dns=include_dns, include_tls_http=include_tls_http),
-                )
+                try:
+                    return await loop.run_in_executor(
+                        None,
+                        lambda: inspect_domain(dom, include_dns=include_dns, include_tls_http=include_tls_http),
+                    )
+                except Exception as exc:
+                    return {'domain': dom, 'registrationStatus': 'error', 'error': str(exc)[:160]}
 
         tasks = [asyncio.create_task(check_one(d)) for d in targets]
         delivered = 0
