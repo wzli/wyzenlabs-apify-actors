@@ -3,6 +3,7 @@ import json
 import sys
 import types
 import unittest
+import urllib.parse
 from pathlib import Path
 from unittest.mock import patch
 
@@ -191,6 +192,49 @@ class FormDTests(unittest.TestCase):
 
         self.assertEqual(charges, ['filing-extracted', 'filing-extracted', 'filing-extracted'])
         self.assertEqual(pushed, [{'id': 1}, {'id': 2}])
+
+    def test_build_search_url_custom_dates_and_location_codes(self):
+        q = form_d.FormDQuery(date_range='7d', states=('ca', 'ny'))
+        url = form_d.build_search_url(q)
+        qs = urllib.parse.parse_qs(urllib.parse.urlsplit(url).query)
+        self.assertEqual(qs['dateRange'], ['custom'])
+        self.assertIn('startdt', qs)
+        self.assertIn('enddt', qs)
+        self.assertEqual(qs['locationCodes'], ['CA,NY'])
+        self.assertNotIn('locationCode', qs)
+
+    def test_fallback_xml_name_amendment_fallback_and_bad_filing_skip(self):
+        amend_xml = b"""<edgarSubmission>
+          <submissionType>D/A</submissionType>
+          <primaryIssuer><cik>0001234567</cik><entityName>Retry Corp</entityName></primaryIssuer>
+          <offeringData><industryGroup><industryGroupType>Technology</industryGroupType></industryGroup></offeringData>
+        </edgarSubmission>"""
+        parsed = form_d.parse_form_d_xml(amend_xml, accession_number='0001234567-26-000009', xml_name='form_d.xml')
+        self.assertTrue(parsed['xmlUrl'].endswith('/form_d.xml'))
+        self.assertIs(parsed['isAmendment'], True)
+
+        search_payload = {
+            'hits': {
+                'hits': [
+                    {'_source': {'ciks': ['0000000001'], 'adsh': '0000000001-26-000001', 'file_date': '2026-12-10'}},
+                    {'_source': {'ciks': ['0001234567'], 'adsh': '0001234567-26-000009', 'file_date': '2026-12-11'}},
+                ]
+            }
+        }
+
+        def fake_fetch(url: str) -> bytes:
+            if 'search-index' in url:
+                return json.dumps(search_payload).encode()
+            if '/1/' in url:
+                return b'{bad json'
+            if url.endswith('index.json'):
+                return json.dumps({'directory': {'item': [{'name': 'form_d.xml'}]}}).encode()
+            return amend_xml
+
+        rows = list(form_d.iter_form_d_records(form_d.FormDQuery(max_items=5), fetch_bytes=fake_fetch, max_search_pages=1))
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]['entityName'], 'Retry Corp')
+        self.assertTrue(rows[0]['xmlUrl'].endswith('/form_d.xml'))
 
 
 if __name__ == '__main__':

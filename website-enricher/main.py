@@ -57,7 +57,8 @@ async def run_apify() -> None:
 
 def run_cli(raw_args: list[str]) -> int:
     inp = json.loads(raw_args[0]) if raw_args else {}
-    urls = [str(u) for u in (inp.get('urls') or [])[:MAX_URLS_LIMIT]]
+    max_items = max(1, min(int(inp.get('maxItems', 50) or 50), MAX_URLS_LIMIT))
+    urls = [str(u) for u in (inp.get('urls') or [])[:max_items] if str(u).strip()]
     rows = [enrich_website(u, crawl_contact_page=bool(inp.get('crawlContactPage', True))) for u in urls]
     print(json.dumps(rows, indent=2))
     return 0

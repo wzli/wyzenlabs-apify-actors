@@ -5,10 +5,12 @@ from __future__ import annotations
 import json
 import re
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
 from typing import Callable, Iterable
 
 SEC_SEARCH_URL = 'https://efts.sec.gov/LATEST/search-index'
@@ -17,6 +19,7 @@ DEFAULT_USER_AGENT = 'AutoprofitSecFormD/0.1 (contact@wzn.li)'
 MAX_RESPONSE_BYTES = 2_000_000
 MAX_ITEMS_LIMIT = 500
 MIN_REQUEST_DELAY = 0.2  # <= 5 req/s (SEC limit is 10 req/s)
+DATE_RANGE_DAYS = {'1d': 1, '7d': 7, '30d': 30, '1y': 365, '5y': 1825}
 
 
 @dataclass(frozen=True)
@@ -67,8 +70,15 @@ def _bool_or_none(value: str) -> bool | None:
     return None
 
 
-def parse_form_d_xml(xml_bytes: bytes, *, cik: str = '', accession_number: str = '', file_date: str = '') -> dict:
-    """Parse an SEC Form D `primary_doc.xml` payload into a normalized dict."""
+def parse_form_d_xml(
+    xml_bytes: bytes,
+    *,
+    cik: str = '',
+    accession_number: str = '',
+    file_date: str = '',
+    xml_name: str = 'primary_doc.xml',
+) -> dict:
+    """Parse an SEC Form D XML payload into a normalized dict."""
     root = ET.fromstring(xml_bytes)
     issuer = root.find('primaryIssuer')
     addr = issuer.find('issuerAddress') if issuer is not None else None
@@ -122,14 +132,18 @@ def parse_form_d_xml(xml_bytes: bytes, *, cik: str = '', accession_number: str =
         if cik_num and adsh_clean and accession_number
         else ''
     )
-    xml_url = f'{SEC_ARCHIVES_BASE}/{cik_num}/{adsh_clean}/primary_doc.xml' if cik_num and adsh_clean else ''
+    xml_url = f'{SEC_ARCHIVES_BASE}/{cik_num}/{adsh_clean}/{xml_name}' if cik_num and adsh_clean else ''
+    submission_type = _text(root, 'submissionType')
+    is_amendment = _bool_or_none(_text(offering, 'typeOfFiling/newOrAmendment/isAmendment'))
+    if is_amendment is None:
+        is_amendment = submission_type.upper() == 'D/A'
 
     return {
         'cik': parsed_cik,
         'accessionNumber': accession_number,
         'fileDate': file_date,
-        'submissionType': _text(root, 'submissionType'),
-        'isAmendment': _bool_or_none(_text(offering, 'typeOfFiling/newOrAmendment/isAmendment')),
+        'submissionType': submission_type,
+        'isAmendment': is_amendment,
         'entityName': _text(issuer, 'entityName'),
         'entityType': _text(issuer, 'entityType'),
         'entityTypeOther': _text(issuer, 'entityTypeOtherDesc'),
@@ -200,12 +214,16 @@ def build_search_url(q: FormDQuery, *, start: int = 0, size: int = 50) -> str:
         params['dateRange'] = 'custom'
         params['startdt'] = q.start_date
         params['enddt'] = q.end_date
-    elif q.date_range in {'1d', '7d', '30d', '1y', '5y'}:
-        params['dateRange'] = q.date_range
+    elif q.date_range in DATE_RANGE_DAYS:
+        end_dt = datetime.now(timezone.utc).date()
+        start_dt = end_dt - timedelta(days=DATE_RANGE_DAYS[q.date_range])
+        params['dateRange'] = 'custom'
+        params['startdt'] = start_dt.isoformat()
+        params['enddt'] = end_dt.isoformat()
     if q.query.strip():
         params['q'] = q.query.strip()
     if q.states:
-        params['locationCode'] = ','.join(s.strip().upper() for s in q.states if s.strip())
+        params['locationCodes'] = ','.join(s.strip().upper() for s in q.states if s.strip())
     return f'{SEC_SEARCH_URL}?{urllib.parse.urlencode(params)}'
 
 
@@ -270,18 +288,26 @@ def iter_form_d_records(
             cik_num = str(int(cik_raw)) if cik_raw.isdigit() else cik_raw
             adsh_clean = adsh.replace('-', '')
             index_url = f'{SEC_ARCHIVES_BASE}/{cik_num}/{adsh_clean}/index.json'
-            idx = json.loads(getter(index_url).decode('utf-8'))
-            xml_names = [f['name'] for f in idx.get('directory', {}).get('item', []) if str(f.get('name', '')).endswith('.xml')]
-            if not xml_names:
+            try:
+                idx = json.loads(getter(index_url).decode('utf-8'))
+                xml_names = [
+                    str(f['name'])
+                    for f in idx.get('directory', {}).get('item', [])
+                    if isinstance(f, dict) and str(f.get('name', '')).endswith('.xml')
+                ]
+                if not xml_names:
+                    continue
+                xml_name = 'primary_doc.xml' if 'primary_doc.xml' in xml_names else xml_names[0]
+                xml_url = f'{SEC_ARCHIVES_BASE}/{cik_num}/{adsh_clean}/{xml_name}'
+                record = parse_form_d_xml(
+                    getter(xml_url),
+                    cik=cik_raw,
+                    accession_number=adsh,
+                    file_date=src.get('file_date') or '',
+                    xml_name=xml_name,
+                )
+            except (urllib.error.URLError, TimeoutError, OSError, ValueError, RuntimeError, ET.ParseError, TypeError, AttributeError):
                 continue
-            xml_name = 'primary_doc.xml' if 'primary_doc.xml' in xml_names else xml_names[0]
-            xml_url = f'{SEC_ARCHIVES_BASE}/{cik_num}/{adsh_clean}/{xml_name}'
-            record = parse_form_d_xml(
-                getter(xml_url),
-                cik=cik_raw,
-                accession_number=adsh,
-                file_date=src.get('file_date') or '',
-            )
             if matches_query(record, q):
                 yield record
                 yielded += 1

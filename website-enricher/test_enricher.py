@@ -2,9 +2,18 @@
 
 from __future__ import annotations
 
+import io
+import json
+import sys
 import unittest
+from contextlib import redirect_stdout
+from pathlib import Path
+from unittest.mock import patch
 
-from enricher import enrich_website
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import enricher
+import main as actor_main
+from enricher import detect_tech_stack, enrich_website, extract_emails, normalize_url
 
 
 class EnricherTests(unittest.TestCase):
@@ -37,6 +46,39 @@ class EnricherTests(unittest.TestCase):
         self.assertIn('Stripe', res['techStack'])
         self.assertIn('Next.js', res['techStack'])
         self.assertEqual(res['contactPageCrawled'], 'https://acme.test/contact')
+
+    def test_regressions_ga4_ssrf_obfuscated_emails_redirect_and_cli_max_items(self) -> None:
+        self.assertNotIn('Google Analytics 4', detect_tech_stack('<div>DEBUG-123</div>', {}))
+        self.assertIn('Google Analytics 4', detect_tech_stack('<script src="https://www.googletagmanager.com/gtag/js?id=G-ABC1234567"></script>', {}))
+        self.assertIn('Google Analytics 4', detect_tech_stack("gtag('config', 'G-ABC1234567')", {}))
+
+        self.assertIsNone(normalize_url('http://169.254.169.254/latest/meta-data/'))
+        self.assertIsNone(normalize_url('http://127.0.0.1/'))
+        self.assertIsNone(normalize_url('http://localhost/'))
+        self.assertIsNone(normalize_url('file:///etc/passwd'))
+        with self.assertRaises(ValueError):
+            enricher._validate_public_url('http://127.0.0.1/')
+
+        self.assertEqual(extract_emails('contact me [at] example [dot] com or real [at] acme [dot] test'), ['real@acme.test'])
+
+        def redirect_fetch(url: str):
+            if url == 'https://acme.test/':
+                return 200, 'https://www.acme.test/home', {}, '<a href="/contact">Contact</a>'
+            if url == 'https://www.acme.test/contact':
+                return 200, url, {}, 'hello@acme.test'
+            raise AssertionError(f'Unexpected URL: {url}')
+
+        res = enrich_website('acme.test', fetcher=redirect_fetch)
+        self.assertEqual(res['contactPageCrawled'], 'https://www.acme.test/contact')
+        self.assertEqual(res['emails'], ['hello@acme.test'])
+
+        with patch.object(actor_main, 'enrich_website', side_effect=lambda u, **kw: {'url': u}) as mock_enrich:
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                rc = actor_main.run_cli([json.dumps({'urls': ['a.test', 'b.test', 'c.test'], 'maxItems': 1})])
+        self.assertEqual(rc, 0)
+        self.assertEqual(mock_enrich.call_count, 1)
+        self.assertEqual(json.loads(buf.getvalue()), [{'url': 'a.test'}])
 
 
 if __name__ == '__main__':

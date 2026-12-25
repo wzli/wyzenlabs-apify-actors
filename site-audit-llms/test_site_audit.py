@@ -2,8 +2,11 @@ import asyncio
 import gzip
 import json
 import sys
+import tempfile
 import types
 import unittest
+import urllib.error
+from io import BytesIO
 from pathlib import Path
 from unittest.mock import patch
 
@@ -109,6 +112,75 @@ class SiteAuditTests(unittest.TestCase):
 
         self.assertEqual(charges, ['url-audited', 'url-audited'])
         self.assertEqual(pushed, [{'url': 'a'}])
+
+    def test_regressions_svg_title_error_score_text_files_and_head_fallback(self):
+        html_doc = b"""<html><head><title>Real Title</title></head>
+        <body><h1><svg><title>Icon</title></svg>Welcome</h1><a href="/x">X</a></body></html>"""
+        parser = site_audit._HtmlExtractor('https://example.com')
+        parser.feed(html_doc.decode())
+        self.assertEqual(parser.title, 'Real Title')
+        self.assertEqual(parser.h1s, ['Welcome'])
+
+        calls = []
+
+        def fake_fetch(url, *, method='GET', timeout=10.0):
+            calls.append((url, method))
+            if url.endswith('/robots.txt'):
+                return 200, url, {'content-type': 'text/html'}, b'<html>SPA</html>', 1.0
+            if url.endswith('/llms.txt'):
+                return 200, url, {'content-type': 'text/plain'}, b'# OK', 1.0
+            if url.endswith('/llms-full.txt'):
+                return 200, url, {'content-type': 'text/plain'}, b'   ', 1.0
+            if url.endswith('/x') and method == 'HEAD':
+                return 403, url, {}, b'', 1.0
+            if url.endswith('/x') and method == 'GET':
+                return 200, url, {}, b'ok', 1.0
+            if url.endswith('/missing'):
+                return 404, url, {'content-type': 'text/html'}, html_doc, 1.0
+            if url.endswith('.xml'):
+                return 404, url, {}, b'', 1.0
+            return 200, url, {'content-type': 'text/html'}, html_doc, 1.0
+
+        meta = site_audit.inspect_site_root('https://example.com', fetcher=fake_fetch)
+        self.assertFalse(meta['hasRobotsTxt'])
+        self.assertTrue(meta['hasLlmsTxt'])
+        self.assertFalse(meta['hasLlmsFullTxt'])
+
+        err_rec = site_audit.audit_url('https://example.com/missing', site_meta=meta, fetcher=fake_fetch)
+        self.assertEqual(err_rec['seoGeoScore'], 0)
+
+        ok_rec = site_audit.audit_url('https://example.com/', site_meta=meta, max_links_to_check=99, fetcher=fake_fetch)
+        self.assertEqual(ok_rec['brokenLinksCount'], 0)
+        self.assertEqual(ok_rec['brokenLinksChecked'], 1)
+        self.assertIn(('https://example.com/x', 'GET'), calls)
+
+    def test_security_ssrf_gzip_bomb_and_http_error_final_url(self):
+        with tempfile.NamedTemporaryFile(suffix='.html') as tf:
+            tf.write(b'<html>secret</html>')
+            tf.flush()
+            code, _, _, body, _ = site_audit._default_fetch(f'file://{tf.name}')
+            self.assertEqual(code, 0)
+            self.assertEqual(body, b'')
+
+        for blocked in ('http://127.0.0.1/', 'http://169.254.169.254/latest/meta-data/'):
+            code, _, _, _, _ = site_audit._default_fetch(blocked)
+            self.assertEqual(code, 0)
+
+        bomb = gzip.compress(b'A' * (site_audit.MAX_DECOMPRESSED_BYTES + 1024))
+        with self.assertRaises(ValueError):
+            site_audit.parse_sitemap_urls(bomb)
+
+        err = urllib.error.HTTPError('https://final.example/missing', 404, 'Not Found', {}, BytesIO(b''))
+
+        class FakeOpener:
+            def open(self, req, timeout=10.0):
+                raise err
+
+        with patch.object(site_audit, '_validate_public_url', return_value=None):
+            with patch.object(site_audit.urllib.request, 'build_opener', return_value=FakeOpener()):
+                code, final_url, _, _, _ = site_audit._default_fetch('https://start.example/old')
+        self.assertEqual(code, 404)
+        self.assertEqual(final_url, 'https://final.example/missing')
 
 
 if __name__ == '__main__':

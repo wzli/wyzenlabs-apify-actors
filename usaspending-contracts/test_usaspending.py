@@ -98,6 +98,37 @@ class USASpendingTests(unittest.TestCase):
         self.assertEqual(charges, ['award-extracted', 'award-extracted'])
         self.assertEqual(pushed, [{'awardId': '1'}])
 
+    def test_regressions_pagination_loans_and_url_encoding(self):
+        pages_seen = []
+        detail_urls = []
+
+        def fake_req(url, payload):
+            if 'spending_by_award' in url:
+                pages_seen.append((payload['page'], payload['limit']))
+                start = (payload['page'] - 1) * payload['limit']
+                rows = [
+                    {'Award ID': f'A{i}', 'generated_internal_id': f'ID {i}/X', 'Award Amount': 10.0}
+                    for i in range(start, start + 100)
+                ]
+                return {'results': rows, 'page_metadata': {'hasNext': payload['page'] < 2}}
+            detail_urls.append(url)
+            return {}
+
+        rows = usaspending.iter_awards(
+            usaspending.AwardQuery(include_award_detail=True, max_items=120),
+            requester=fake_req,
+        )
+        self.assertEqual(len(rows), 120)
+        self.assertEqual(pages_seen, [(1, 100), (2, 100)])
+        self.assertTrue(detail_urls[0].endswith('/ID%200%2FX/'))
+        self.assertTrue(rows[0]['usaSpendingUrl'].endswith('/ID%200%2FX'))
+
+        loan_payload = usaspending.build_search_payload(usaspending.AwardQuery(award_category='loans'), page=1, limit=25)
+        self.assertIn('Loan Value', loan_payload['fields'])
+        self.assertEqual(loan_payload['sort'], 'Loan Value')
+        loan_rec = usaspending.normalize_award({'Award ID': 'L1', 'Loan Value': 250000.0, 'Award Amount': None})
+        self.assertEqual(loan_rec['awardAmountUsd'], 250000.0)
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -3,6 +3,8 @@ import json
 import sys
 import types
 import unittest
+import urllib.error
+from io import BytesIO
 from pathlib import Path
 from unittest.mock import patch
 
@@ -112,6 +114,120 @@ class DomainIntelTests(unittest.TestCase):
 
         self.assertEqual(charges, ['domain-checked'])
         self.assertEqual(len(pushed), 2)
+
+    def test_regressions_punycode_txt_spf_and_unknown_404(self):
+        self.assertEqual(domain_intel.normalize_domain('example.xn--p1ai'), 'example.xn--p1ai')
+
+        auth_allow = domain_intel.parse_email_auth([], ['"v=spf1 ""include:a.com -allow.example.com"'], [], [])
+        self.assertEqual(auth_allow['spfRecord'], 'v=spf1 include:a.com -allow.example.com')
+        self.assertEqual(auth_allow['spfPolicy'], 'unspecified')
+
+        auth_tab = domain_intel.parse_email_auth([], ['"v=spf1\t-all"'], [], [])
+        self.assertEqual(auth_tab['spfPolicy'], 'hardfail')
+
+        auth_bare = domain_intel.parse_email_auth([], ['"v=spf1 all"'], [], [])
+        self.assertEqual(auth_bare['spfPolicy'], 'permissive')
+
+        sub = domain_intel.inspect_domain(
+            'blog.stripe.com',
+            rdap_getter=lambda d: (404, b'{}'),
+            doh_getter=lambda n, t: [],
+            tls_getter=lambda d: {'tlsValid': True},
+            http_getter=lambda d: {'httpStatus': 200},
+            rdap_tlds={'com'},
+        )
+        self.assertEqual(sub['registrationStatus'], 'unknown_subdomain')
+
+        unsup = domain_intel.inspect_domain(
+            'example.xyz',
+            rdap_getter=lambda d: (404, b'{}'),
+            doh_getter=lambda n, t: [],
+            tls_getter=lambda d: {'tlsValid': False},
+            http_getter=lambda d: {'httpStatus': None},
+            rdap_tlds={'com'},
+        )
+        self.assertEqual(unsup['registrationStatus'], 'unknown_unsupported_tld')
+
+        with patch.object(domain_intel, '_http_get', return_value=(404, {}, b'{}')):
+            with patch.object(domain_intel, '_load_iana_rdap_tlds', return_value=None):
+                unverified = domain_intel.inspect_domain(
+                    'maybe.com',
+                    include_dns=False,
+                    include_tls_http=False,
+                )
+        self.assertEqual(unverified['registrationStatus'], 'unknown_rdap_unverified')
+
+        bad_json = domain_intel.inspect_domain(
+            'bad.com',
+            rdap_getter=lambda d: (200, b'<html>oops</html>'),
+            include_dns=False,
+            include_tls_http=False,
+        )
+        self.assertEqual(bad_json['registrationStatus'], 'unknown_invalid_json')
+
+    def test_ssrf_and_http_error_final_url(self):
+        with self.assertRaises(ValueError):
+            domain_intel._validate_public_url('http://127.0.0.1/')
+        with self.assertRaises(ValueError):
+            domain_intel._validate_public_url('http://169.254.169.254/latest/meta-data/')
+        with self.assertRaises(ValueError):
+            domain_intel._validate_public_url('file:///etc/passwd')
+
+        tls_res = domain_intel._inspect_tls('127.0.0.1')
+        self.assertFalse(tls_res['tlsValid'])
+
+        err = urllib.error.HTTPError('http://downgraded.example/404', 404, 'Not Found', {}, BytesIO(b''))
+
+        class FakeOpener:
+            def open(self, req, timeout=6.0):
+                raise err
+
+        with patch.object(domain_intel, '_validate_public_url', return_value=None):
+            with patch.object(domain_intel.urllib.request, 'build_opener', return_value=FakeOpener()):
+                http_res = domain_intel._inspect_http('downgraded.example')
+        self.assertEqual(http_res['httpFinalUrl'], 'http://downgraded.example/404')
+        self.assertFalse(http_res['httpsEnabled'])
+
+    def test_apify_catches_single_domain_exception(self):
+        pushed, charges = [], []
+
+        class FakeCharge:
+            chargeable_within_limit = True
+            event_charge_limitReached = False
+
+        class FakeActor:
+            log = types.SimpleNamespace(info=lambda *a: None, warning=lambda *a: None)
+
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *a):
+                return False
+
+            async def get_input(self):
+                return {'domains': ['boom.com', 'good.com'], 'chargeOnlyDefiniteStatus': True}
+
+            async def charge(self, event_name):
+                charges.append(event_name)
+                return FakeCharge()
+
+            async def push_data(self, data):
+                pushed.append(data)
+
+        fake_mod = types.ModuleType('apify')
+        fake_mod.Actor = FakeActor()
+
+        def fake_inspect(d, **kw):
+            if d == 'boom.com':
+                raise RuntimeError('network boom')
+            return {'domain': d, 'registrationStatus': 'registered'}
+
+        with patch.dict(sys.modules, {'apify': fake_mod}):
+            with patch.object(actor_main, 'inspect_domain', side_effect=fake_inspect):
+                asyncio.run(actor_main.run_apify())
+
+        self.assertEqual(charges, ['domain-checked'])
+        self.assertEqual({r['domain']: r['registrationStatus'] for r in pushed}, {'boom.com': 'error', 'good.com': 'registered'})
 
 
 if __name__ == '__main__':

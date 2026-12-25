@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import ipaddress
 import json
 import re
 import socket
 import ssl
+import threading
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -14,10 +16,15 @@ from datetime import datetime, timezone
 from typing import Callable
 
 RDAP_BASE = 'https://rdap.org/domain/'
+IANA_RDAP_BOOTSTRAP_URL = 'https://data.iana.org/rdap/dns.json'
 DOH_BASE = 'https://cloudflare-dns.com/dns-query'
 USER_AGENT = 'WyzenLabsDomainIntel/0.1 (+https://apify.com/wyzenlabs)'
 MAX_DOMAINS = 500
-DOMAIN_RE = re.compile(r'^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$')
+DOMAIN_RE = re.compile(r'^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?:[a-z]{2,63}|xn--[a-z0-9-]{2,59})$')
+_COMMON_CC_SLDS = frozenset({'co', 'com', 'org', 'net', 'gov', 'ac', 'edu', 'or', 'ne', 'go', 'gr', 'lg'})
+_SPF_ALL_RE = re.compile(r'(?:^|\s)([-~?+])?all(?:\s|$)', re.I)
+_IANA_TLDS_LOCK = threading.Lock()
+_IANA_TLDS_CACHE: set[str] | None = None
 
 
 def normalize_domain(raw: str) -> str | None:
@@ -146,31 +153,84 @@ def detect_dns_provider(ns_hosts: list[str]) -> str:
     return 'Other / Custom' if ns_hosts else 'None'
 
 
+def _clean_txt(raw: str) -> str:
+    return re.sub(r'"\s*"', '', raw.strip().strip('"'))
+
+
+def _is_global_ip(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
+        return ip.ipv4_mapped.is_global
+    return ip.is_global
+
+
+def _resolve_public_ips(host: str, port: int) -> list[str]:
+    clean = (host or '').strip().strip('[]').rstrip('.')
+    if not clean or clean.lower() == 'localhost' or clean.lower().endswith('.localhost'):
+        raise ValueError(f'Blocked non-public host: {host}')
+    try:
+        ip = ipaddress.ip_address(clean)
+    except ValueError:
+        ip = None
+    if ip is not None:
+        if not _is_global_ip(ip):
+            raise ValueError(f'Blocked non-global IP: {ip}')
+        return [str(ip)]
+    infos = socket.getaddrinfo(clean, port, type=socket.SOCK_STREAM)
+    if not infos:
+        raise ValueError(f'Host did not resolve: {clean}')
+    ips: list[str] = []
+    for info in infos:
+        addr_str = info[4][0].split('%', 1)[0]
+        resolved_ip = ipaddress.ip_address(addr_str)
+        if not _is_global_ip(resolved_ip):
+            raise ValueError(f'Blocked non-global IP for {clean}: {resolved_ip}')
+        if addr_str not in ips:
+            ips.append(addr_str)
+    return ips
+
+
+def _validate_public_url(url: str) -> None:
+    parts = urllib.parse.urlsplit(url)
+    scheme = parts.scheme.lower()
+    if scheme not in {'http', 'https'} or not parts.hostname:
+        raise ValueError(f'Blocked disallowed URL scheme or host: {url}')
+    port = parts.port or (443 if scheme == 'https' else 80)
+    _resolve_public_ips(parts.hostname, port)
+
+
+class _SafeRedirectHandler(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        resolved = urllib.parse.urljoin(req.full_url, newurl)
+        _validate_public_url(resolved)
+        return super().redirect_request(req, fp, code, msg, headers, resolved)
+
+
 def parse_email_auth(mx_records: list[str], txt_records: list[str], dmarc_records: list[str], bimi_records: list[str]) -> dict:
     clean_mx = [r.split()[-1].rstrip('.').lower() for r in mx_records if r.strip()]
-    clean_txt = [r.strip('"').replace('" "', '') for r in txt_records]
+    clean_txt = [_clean_txt(r) for r in txt_records]
     spf_list = [t for t in clean_txt if t.lower().startswith('v=spf1')]
     spf = spf_list[0] if spf_list else ''
     spf_policy = 'none'
     if spf:
-        if ' -all' in spf.lower():
-            spf_policy = 'hardfail'
-        elif ' ~all' in spf.lower():
-            spf_policy = 'softfail'
-        elif ' ?all' in spf.lower():
-            spf_policy = 'neutral'
-        elif ' +all' in spf.lower():
-            spf_policy = 'permissive'
+        spf_match = _SPF_ALL_RE.search(spf)
+        if spf_match:
+            spf_policy = {
+                '-': 'hardfail',
+                '~': 'softfail',
+                '?': 'neutral',
+                '+': 'permissive',
+                None: 'permissive',
+            }[spf_match.group(1)]
         else:
             spf_policy = 'unspecified'
 
-    clean_dmarc = [r.strip('"').replace('" "', '') for r in dmarc_records if 'v=dmarc1' in r.lower()]
+    clean_dmarc = [_clean_txt(r) for r in dmarc_records if 'v=dmarc1' in r.lower()]
     dmarc = clean_dmarc[0] if clean_dmarc else ''
     p_match = re.search(r'\bp\s*=\s*(none|quarantine|reject)\b', dmarc, re.I)
     rua_match = re.search(r'\brua\s*=\s*([^;\s]+)', dmarc, re.I)
     dmarc_policy = p_match.group(1).lower() if p_match else ('present' if dmarc else 'missing')
 
-    has_bimi = any('v=bimi1' in r.lower() for r in bimi_records)
+    has_bimi = any('v=bimi1' in _clean_txt(r).lower() for r in bimi_records)
 
     score = 0
     if clean_mx:
@@ -204,21 +264,63 @@ def _http_get(url: str, *, accept: str = 'application/json', timeout: float = 8.
             return resp.status, dict(resp.headers), resp.read(250_000)
     except urllib.error.HTTPError as e:
         return e.code, dict(e.headers or {}), e.read(50_000)
+    except (urllib.error.URLError, TimeoutError, OSError):
+        return 0, {}, b''
+
+
+def _load_iana_rdap_tlds() -> set[str] | None:
+    global _IANA_TLDS_CACHE
+    with _IANA_TLDS_LOCK:
+        if _IANA_TLDS_CACHE is not None:
+            return _IANA_TLDS_CACHE
+    status, _, raw = _http_get(IANA_RDAP_BOOTSTRAP_URL, accept='application/json', timeout=6.0)
+    if status != 200 or not raw:
+        return None
+    try:
+        data = json.loads(raw.decode('utf-8', 'ignore'))
+        tlds: set[str] = set()
+        for entry in data.get('services', []):
+            if isinstance(entry, list) and entry and isinstance(entry[0], list):
+                for t in entry[0]:
+                    if isinstance(t, str) and t.strip():
+                        tlds.add(t.strip().lower().lstrip('.'))
+    except (json.JSONDecodeError, ValueError, TypeError, AttributeError):
+        return None
+    if not tlds:
+        return None
+    with _IANA_TLDS_LOCK:
+        _IANA_TLDS_CACHE = tlds
+    return tlds
+
+
+def _is_likely_subdomain(domain: str) -> bool:
+    labels = domain.split('.')
+    if len(labels) <= 2:
+        return False
+    if len(labels) == 3 and len(labels[-1]) == 2 and labels[-2] in _COMMON_CC_SLDS:
+        return False
+    return True
 
 
 def _doh_lookup(name: str, rtype: str) -> list[str]:
     url = f'{DOH_BASE}?{urllib.parse.urlencode({"name": name, "type": rtype})}'
     status, _, raw = _http_get(url, accept='application/dns-json', timeout=6.0)
-    if status != 200:
+    if status != 200 or not raw:
         return []
-    data = json.loads(raw.decode('utf-8', 'ignore'))
-    return [str(ans.get('data', '')).strip() for ans in data.get('Answer', []) if ans.get('data')]
+    try:
+        data = json.loads(raw.decode('utf-8', 'ignore'))
+    except (json.JSONDecodeError, ValueError):
+        return []
+    if not isinstance(data, dict):
+        return []
+    return [str(ans.get('data', '')).strip() for ans in data.get('Answer', []) if isinstance(ans, dict) and ans.get('data')]
 
 
 def _inspect_tls(domain: str, timeout: float = 6.0) -> dict:
     ctx = ssl.create_default_context()
     try:
-        with socket.create_connection((domain, 443), timeout=timeout) as sock:
+        ips = _resolve_public_ips(domain, 443)
+        with socket.create_connection((ips[0], 443), timeout=timeout) as sock:
             with ctx.wrap_socket(sock, server_hostname=domain) as ssock:
                 cert = ssock.getpeercert() or {}
         issuer_parts = dict(x[0] for x in cert.get('issuer', ()) if x)
@@ -247,13 +349,15 @@ def _inspect_tls(domain: str, timeout: float = 6.0) -> dict:
 
 
 def _inspect_http(domain: str, timeout: float = 6.0) -> dict:
+    opener = urllib.request.build_opener(_SafeRedirectHandler())
     for scheme in ('https', 'http'):
         url = f'{scheme}://{domain}/'
         req = urllib.request.Request(url, headers={'User-Agent': USER_AGENT}, method='HEAD')
         try:
-            with urllib.request.urlopen(req, timeout=timeout) as resp:
+            _validate_public_url(url)
+            with opener.open(req, timeout=timeout) as resp:
                 hdrs = {k.lower(): v for k, v in resp.headers.items()}
-                final_url = resp.geturl()
+                final_url = resp.geturl() or url
                 return {
                     'httpStatus': resp.status,
                     'httpFinalUrl': final_url,
@@ -265,10 +369,11 @@ def _inspect_http(domain: str, timeout: float = 6.0) -> dict:
                 }
         except urllib.error.HTTPError as e:
             hdrs = {k.lower(): v for k, v in (e.headers or {}).items()}
+            final_url = e.geturl() or url
             return {
                 'httpStatus': e.code,
-                'httpFinalUrl': url,
-                'httpsEnabled': scheme == 'https',
+                'httpFinalUrl': final_url,
+                'httpsEnabled': final_url.startswith('https://'),
                 'hasHsts': 'strict-transport-security' in hdrs,
                 'hasCsp': 'content-security-policy' in hdrs,
                 'hasXFrameOptions': 'x-frame-options' in hdrs,
@@ -277,6 +382,19 @@ def _inspect_http(domain: str, timeout: float = 6.0) -> dict:
         except Exception:
             continue
     return {'httpStatus': None, 'httpFinalUrl': '', 'httpsEnabled': False, 'hasHsts': False, 'hasCsp': False, 'hasXFrameOptions': False, 'serverHeader': ''}
+
+
+def _empty_rdap_info(status: str) -> dict:
+    return {
+        'registrationStatus': status,
+        'registrar': '',
+        'createdAt': '',
+        'updatedAt': '',
+        'expiresAt': '',
+        'daysUntilExpiry': None,
+        'eppStatuses': [],
+        'rdapNameservers': [],
+    }
 
 
 def inspect_domain(
@@ -288,6 +406,7 @@ def inspect_domain(
     doh_getter: Callable[[str, str], list[str]] | None = None,
     tls_getter: Callable[[str], dict] | None = None,
     http_getter: Callable[[str], dict] | None = None,
+    rdap_tlds: set[str] | None = None,
 ) -> dict:
     """Inspect a single domain across RDAP, DNS/Email Auth, TLS, and HTTP security headers."""
     if rdap_getter:
@@ -296,29 +415,26 @@ def inspect_domain(
         r_status, _, r_raw = _http_get(f'{RDAP_BASE}{urllib.parse.quote(domain)}', accept='application/rdap+json', timeout=8.0)
 
     if r_status == 200:
-        rdap_info = parse_rdap(json.loads(r_raw.decode('utf-8', 'ignore')))
+        try:
+            payload = json.loads(r_raw.decode('utf-8', 'ignore'))
+            if not isinstance(payload, dict):
+                raise ValueError('RDAP payload is not a JSON object')
+            rdap_info = parse_rdap(payload)
+        except (json.JSONDecodeError, ValueError):
+            rdap_info = _empty_rdap_info('unknown_invalid_json')
     elif r_status == 404:
-        rdap_info = {
-            'registrationStatus': 'available',
-            'registrar': '',
-            'createdAt': '',
-            'updatedAt': '',
-            'expiresAt': '',
-            'daysUntilExpiry': None,
-            'eppStatuses': [],
-            'rdapNameservers': [],
-        }
+        supported = rdap_tlds if rdap_tlds is not None else (_load_iana_rdap_tlds() if rdap_getter is None else None)
+        tld = domain.rsplit('.', 1)[-1].lower()
+        if _is_likely_subdomain(domain):
+            rdap_info = _empty_rdap_info('unknown_subdomain')
+        elif rdap_getter is None and supported is None:
+            rdap_info = _empty_rdap_info('unknown_rdap_unverified')
+        elif supported is not None and tld not in supported:
+            rdap_info = _empty_rdap_info('unknown_unsupported_tld')
+        else:
+            rdap_info = _empty_rdap_info('available')
     else:
-        rdap_info = {
-            'registrationStatus': f'unknown_http_{r_status}',
-            'registrar': '',
-            'createdAt': '',
-            'updatedAt': '',
-            'expiresAt': '',
-            'daysUntilExpiry': None,
-            'eppStatuses': [],
-            'rdapNameservers': [],
-        }
+        rdap_info = _empty_rdap_info(f'unknown_http_{r_status}')
 
     result: dict = {'domain': domain, **rdap_info}
 
